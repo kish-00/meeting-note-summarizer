@@ -1,0 +1,161 @@
+{
+  "name": "Meeting Note Summarizer",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-summary",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhookTrigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.body.transcript || $json.body.text }}",
+        "options": {
+          "systemMessage": "You are an assistant that summarizes meeting transcripts. Provide a concise summary including key discussion points, decisions made, and action items. Format with bullet points. Keep it under 200 words."
+        }
+      },
+      "id": "summarizeWithChatGPT",
+      "name": "Summarize with ChatGPT",
+      "type": "n8n-nodes-base.openAi",
+      "position": [450, 300],
+      "credentials": {
+        "openAi": {
+          "id": "YOUR_OPENAI_CRED_ID",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "databaseId": "={{ $env.NOTION_DATABASE_ID }}",
+        "title": {
+          "title": [
+            {
+              "text": {
+                "content": "={{ $json.body.title || 'Meeting Summary' }}"
+              }
+            }
+          ]
+        },
+        "properties": {
+          "properties": [
+            {
+              "id": "summary",
+              "title": {
+                "title": [
+                  {
+                    "text": {
+                      "content": "={{ $json.output.text }}"
+                    }
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "date",
+              "date": {
+                "date": {
+                  "start": "={{ new Date().toISOString() }}"
+                }
+              }
+            },
+            {
+              "id": "participants",
+              "multi_select": {
+                "multi_select": "={{ $json.body.participants || [] }}"
+              }
+            },
+            {
+              "id": "transcript",
+              "rich_text": {
+                "rich_text": [
+                  {
+                    "text": {
+                      "content": "={{ $json.body.transcript || $json.body.text }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "createNotionPage",
+      "name": "Create Notion Page",
+      "type": "n8n-nodes-base.notion",
+      "position": [650, 300],
+      "credentials": {
+        "notionApi": {
+          "id": "YOUR_NOTION_CRED_ID",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "responseCode": 200,
+        "responseBody": "={{ {status: 'success', pageId: $json.id} }}",
+        "responseHeaders": {
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "id": "respond",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [850, 300],
+      "webhookId": "webhookTrigger"
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Summarize with ChatGPT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize with ChatGPT": {
+      "main": [
+        [
+          {
+            "node": "Create Notion Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Notion Page": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
